@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block content %}
+{% if rnd %}
+<div class="grid two">
+  <section class="card">
+    <h2>本轮额度（轮次 #{{ rnd.id }}）</h2>
+    <div class="stat"><span>状态</span>
+      <b>{% if rnd.active %}进行中{% else %}已结束{% endif %}</b></div>
+    <div class="stat"><span>整轮额度上限</span><b>{{ rnd.round_limit }}</b></div>
+    <div class="stat"><span>单份报表额度上限</span><b>{{ rnd.report_limit }}</b></div>
+    <div class="stat"><span>本轮已扣额度（汇总+明细累计）</span><b id="round-charged">{{ rnd.charged }}</b></div>
+    <div style="margin-top:12px">
+      <div class="muted">本轮余量</div>
+      <div class="big" id="round-remaining">{{ remaining }}</div>
+      <div class="bar" id="quota-bar">
+        <i style="width: {{ (rnd.charged / rnd.round_limit * 100) if rnd.round_limit else 0 }}%"></i>
+      </div>
+    </div>
+    <div class="muted" style="margin-top:10px">
+      开始于 {{ rnd.started_at }} · 进行中的报表：<b id="active-jobs">{{ active_jobs }}</b>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>额度设置 / 开启新一轮</h2>
+    <form method="post" action="{{ url_for('dashboard.start_round') }}">
+      <div>
+        <label>整轮额度（所有报表共享）</label>
+        <input type="number" name="round_limit" min="1" value="{{ default_round }}" required>
+      </div>
+      <div>
+        <label>单份报表额度（每份报表独立上限）</label>
+        <input type="number" name="report_limit" min="1" value="{{ default_report }}" required>
+      </div>
+      <button class="btn-primary" type="submit">开启新一轮（旧轮次自动封存）</button>
+      <span class="muted">提示：单份额度 ≤ 整轮额度；新一轮从零扣费。</span>
+    </form>
+    <hr style="border-color:var(--line); margin:16px 0">
+    <h2>启动报表</h2>
+    <form method="post" action="{{ url_for('dashboard.run_report') }}" id="run-form">
+      <span class="muted">
+        每份报表执行两条查询：① 5xx 总数（汇总）② 最近 {{ detail_limit }} 条 5xx 请求（明细）。
+        两阶段都完成才出报表；可连续点击让多份报表在同一轮并发运行。
+      </span>
+      <div class="btn-row" style="margin-top:10px">
+        <button class="btn-run" type="submit">▶ 启动一份报表</button>
+        <button class="btn-run" type="button" id="run-3">▶▶ 并发启动 3 份</button>
+      </div>
+    </form>
+  </section>
+</div>
+
+<section class="card" style="margin-top:16px">
+  <h2>本轮报表（实扣额度 / 耗时 / 中断原因）</h2>
+  <table id="reports-table">
+    <thead>
+      <tr>
+        <th>报表</th><th>状态</th><th>实扣额度</th><th>单份上限</th>
+        <th>耗时(ms)</th><th>5xx 总数</th><th>明细行数</th><th>中断原因</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in reports %}
+      <tr data-report-id="{{ r.id }}">
+        <td>#{{ r.id }}</td>
+        <td><span class="tag {{ r.status }}">
+          {% if r.status == 'running' %}运行中{% elif r.status == 'completed' %}已完成
+          {% elif r.status == 'interrupted' %}已中断{% else %}失败{% endif %}</span></td>
+        <td class="r-charged">{{ r.charged }}</td>
+        <td>{{ rnd.report_limit }}</td>
+        <td class="r-elapsed">{{ r.elapsed_ms if r.elapsed_ms is not none else '—' }}</td>
+        <td class="r-summary">{{ r.summary_5xx if r.summary_5xx is not none else '—' }}</td>
+        <td class="r-detail">{{ r.detail_rows if r.detail_rows is not none else '—' }}</td>
+        <td class="reason r-reason">{{ r.interrupt_reason or '' }}</td>
+        <td>{% if r.status == 'completed' %}
+          <a href="{{ url_for('dashboard.report_detail', report_id=r.id) }}">查看报表</a>{% endif %}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="9" class="muted">本轮还没有报表，点击右上方按钮启动。</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% else %}
+<section class="card">
+  <h2>尚未开启任何轮次</h2>
+  <form method="post" action="{{ url_for('dashboard.start_round') }}"
+        style="max-width:360px">
+    <input type="number" name="round_limit" value="{{ default_round }}" min="1">
+    <input type="number" name="report_limit" value="{{ default_report }}" min="1">
+    <button class="btn-primary">开启第一轮</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}
+
+{% block script %}
+<script>
+const STATUS_TEXT = {running:'运行中', completed:'已完成', interrupted:'已中断', failed:'失败'};
+
+function fmt(v) { return (v === null || v === undefined) ? '—' : v; }
+
+async function refresh() {
+  const resp = await fetch('{{ url_for("dashboard.api_round") }}');
+  const data = await resp.json();
+  if (!data.round) return;
+  document.getElementById('round-charged').textContent = data.round.charged;
+  document.getElementById('round-remaining').textContent = data.remaining;
+  document.getElementById('active-jobs').textContent = data.active_jobs;
+  const bar = document.getElementById('quota-bar');
+  const pct = Math.min(100, data.round.charged / data.round.round_limit * 100);
+  bar.firstElementChild.style.width = pct + '%';
+  bar.className = 'bar' + (pct >= 100 ? ' err' : pct >= 80 ? ' warn' : '');
+
+  const tbody = document.querySelector('#reports-table tbody');
+  const existing = new Set([...tbody.querySelectorAll('tr[data-report-id]')]
+                           .map(tr => tr.dataset.reportId));
+  data.reports.forEach(r => {
+    let tr = tbody.querySelector(`tr[data-report-id="${r.id}"]`);
+    if (!tr) {
+      tr = document.createElement('tr');
+      tr.dataset.reportId = r.id;
+      tr.innerHTML = `<td>#${r.id}</td><td></td><td></td><td>${data.round.report_limit}</td>
+        <td></td><td></td><td></td><td class="reason"></td><td></td>`;
+      tbody.appendChild(tr);
+    }
+    tr.children[1].innerHTML =
+      `<span class="tag ${r.status}">${STATUS_TEXT[r.status] || r.status}</span>`;
+    tr.querySelector('.r-charged').textContent = r.charged;
+    tr.querySelector('.r-elapsed').textContent = fmt(r.elapsed_ms);
+    tr.querySelector('.r-summary').textContent = fmt(r.summary_5xx);
+    tr.querySelector('.r-detail').textContent = fmt(r.detail_rows);
+    tr.querySelector('.r-reason').textContent = r.interrupt_reason || '';
+    const linkCell = tr.children[8];
+    if (r.status === 'completed' && !linkCell.querySelector('a')) {
+      const a = document.createElement('a');
+      a.href = `/reports/${r.id}`;
+      a.textContent = '查看报表';
+      linkCell.appendChild(a);
+    }
+  });
+  if (data.active_jobs > 0) scheduleRefresh();
+}
+let refreshTimer = null;
+function scheduleRefresh() {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(refresh, 700);
+}
+document.getElementById('run-form')?.addEventListener('submit', () => scheduleRefresh());
+document.getElementById('run-3')?.addEventListener('click', async () => {
+  const action = '{{ url_for("dashboard.run_report") }}';
+  // Fire three POSTs concurrently — they become three parallel report threads.
+  await Promise.all([fetch(action, {method:'POST'}),
+                     fetch(action, {method:'POST'}),
+                     fetch(action, {method:'POST'})]);
+  scheduleRefresh();
+});
+// Poll once on load in case jobs are still running.
+scheduleRefresh();
+</script>
+{% endblock %}

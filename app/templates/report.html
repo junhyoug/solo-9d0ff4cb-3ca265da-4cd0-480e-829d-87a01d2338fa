@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}报表 #{{ rpt.id }}{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>报表 #{{ rpt.id }}（轮次 #{{ rnd.id }}）</h2>
+  <div class="grid two">
+    <div>
+      <div class="stat"><span>状态</span>
+        <span class="tag {{ rpt.status }}">
+          {% if rpt.status == 'running' %}运行中{% elif rpt.status == 'completed' %}已完成
+          {% elif rpt.status == 'interrupted' %}已中断{% else %}失败{% endif %}</span></div>
+      <div class="stat"><span>实扣额度</span><b>{{ rpt.charged }}</b></div>
+      <div class="stat"><span>单份上限</span><b>{{ rnd.report_limit }}</b></div>
+      <div class="stat"><span>耗时</span><b>{{ rpt.elapsed_ms }} ms</b></div>
+      <div class="stat"><span>5xx 总数（汇总）</span><b>{{ rpt.summary_5xx }}</b></div>
+      <div class="stat"><span>明细行数</span><b>{{ rpt.detail_rows }}</b></div>
+      {% if rpt.interrupt_reason %}
+      <div class="stat"><span>中断原因</span><span class="reason">{{ rpt.interrupt_reason }}</span></div>
+      {% endif %}
+    </div>
+    <div class="muted">
+      <p>扣费方式：SQLite 每执行固定步长（VM 指令数）触发一次进度回调，
+         每次回调扣 1 份额度；汇总查询与明细查询都计费。
+         下一次扣费若超过单份或整轮任一上限，SQLite 查询立即中断，
+         已扣额度保留、不退费。</p>
+      <p><a href="{{ url_for('dashboard.index') }}">← 返回看板</a></p>
+    </div>
+  </div>
+</section>
+
+{% if payload %}
+<section class="card" style="margin-top:16px">
+  <h2>最近 5xx 请求（明细，{{ payload|length }} 条）</h2>
+  <table>
+    <thead><tr><th>id</th><th>时间</th><th>方法</th><th>路径</th>
+      <th>状态码</th><th>耗时(ms)</th><th>上游</th></tr></thead>
+    <tbody>
+      {% for row in payload %}
+      <tr>
+        <td>{{ row.id }}</td><td>{{ row.ts }}</td><td>{{ row.method }}</td>
+        <td><code>{{ row.path }}</code></td><td>{{ row.status }}</td>
+        <td>{{ row.latency_ms }}</td><td>{{ row.upstream }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% elif rpt.status == 'interrupted' %}
+<section class="card" style="margin-top:16px">
+  <h2>无报表内容</h2>
+  <p class="reason">该报表在汇总或明细阶段被额度上限中断，按规则不产出报表；已扣 {{ rpt.charged }} 份额度保留。</p>
+</section>
+{% endif %}
+{% endblock %}

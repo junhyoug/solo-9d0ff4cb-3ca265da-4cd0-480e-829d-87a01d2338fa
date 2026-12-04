@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}轮次 #{{ rnd.id }} 报表清单{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>轮次 #{{ rnd.id }} · 整轮上限 {{ rnd.round_limit }} · 单份上限 {{ rnd.report_limit }} · 余量 {{ remaining }}</h2>
+  <p><a href="{{ url_for('dashboard.index') }}">← 返回当前轮次看板</a></p>
+  <table>
+    <thead>
+      <tr><th>报表</th><th>状态</th><th>实扣额度</th><th>耗时(ms)</th>
+        <th>5xx 总数</th><th>明细行数</th><th>中断原因</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for r in reports %}
+      <tr>
+        <td>#{{ r.id }}</td>
+        <td><span class="tag {{ r.status }}">
+          {% if r.status == 'running' %}运行中{% elif r.status == 'completed' %}已完成
+          {% elif r.status == 'interrupted' %}已中断{% else %}失败{% endif %}</span></td>
+        <td>{{ r.charged }}</td>
+        <td>{{ r.elapsed_ms if r.elapsed_ms is not none else '—' }}</td>
+        <td>{{ r.summary_5xx if r.summary_5xx is not none else '—' }}</td>
+        <td>{{ r.detail_rows if r.detail_rows is not none else '—' }}</td>
+        <td class="reason">{{ r.interrupt_reason or '' }}</td>
+        <td>{% if r.status == 'completed' %}
+          <a href="{{ url_for('dashboard.report_detail', report_id=r.id) }}">查看报表</a>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}
