@@ -12,8 +12,11 @@
       <div class="stat"><span>实扣额度</span><b>{{ rpt.charged }}</b></div>
       <div class="stat"><span>单份上限</span><b>{{ rnd.report_limit }}</b></div>
       <div class="stat"><span>耗时</span><b>{{ rpt.elapsed_ms }} ms</b></div>
-      <div class="stat"><span>5xx 总数（汇总）</span><b>{{ rpt.summary_5xx }}</b></div>
-      <div class="stat"><span>明细行数</span><b>{{ rpt.detail_rows }}</b></div>
+      <div class="stat"><span>5xx 总数（汇总）</span><b>{{ rpt.summary_5xx if rpt.summary_5xx is not none else '—' }}</b></div>
+      <div class="stat"><span>明细行数</span><b>{{ rpt.detail_rows if rpt.detail_rows is not none else '—' }}</b></div>
+      {% if rpt.snapshot_at %}
+      <div class="stat"><span>开查快照时间 (UTC)</span><b>{{ rpt.snapshot_at }}</b></div>
+      {% endif %}
       {% if rpt.interrupt_reason %}
       <div class="stat"><span>中断原因</span><span class="reason">{{ rpt.interrupt_reason }}</span></div>
       {% endif %}
@@ -23,7 +26,9 @@
          每次回调扣 1 份额度；汇总查询与明细查询都计费。
          下一次扣费若超过单份或整轮任一上限，SQLite 查询立即中断，
          已扣额度保留、不退费。</p>
-      <p><a href="{{ url_for('dashboard.index') }}">← 返回看板</a></p>
+      <p><a href="{{ url_for('dashboard.index') }}">← 返回看板</a>
+        &nbsp;|&nbsp; <a href="{{ url_for('dashboard.round_reports', round_id=rnd.id) }}">轮次 #{{ rnd.id }} 报表清单</a>
+        &nbsp;|&nbsp; <a href="{{ url_for('dashboard.list_rounds') }}">轮次归档</a></p>
     </div>
   </div>
 </section>

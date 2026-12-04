@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}轮次归档 · 网关 5xx 额度看板{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>轮次归档（按编号回查轮次 / 报表 / 实扣额度）</h2>
+  <p class="muted">
+    旧数据卷升级时按原编号导入的轮次与报表与新轮次一起列出；点击轮次编号查看该轮全部报表。
+  </p>
+  <p><a href="{{ url_for('dashboard.index') }}">← 返回当前看板</a></p>
+  <table>
+    <thead>
+      <tr>
+        <th>轮次 #</th><th>状态</th><th>开启时间 (UTC)</th>
+        <th>整轮上限</th><th>单份上限</th><th>已扣</th><th>余量</th>
+        <th>报表数(完成)</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rounds %}
+      <tr>
+        <td><b>#{{ r.id }}</b></td>
+        <td><span class="tag {{ 'completed' if r.active else 'interrupted' }}">
+          {% if r.active %}进行中{% else %}已封存{% endif %}</span></td>
+        <td>{{ r.started_at }}</td>
+        <td>{{ r.round_limit }}</td>
+        <td>{{ r.report_limit }}</td>
+        <td>{{ r.charged }}</td>
+        <td>{% set rem = r.round_limit - r.charged %}{{ rem if rem > 0 else 0 }}</td>
+        <td>{{ r.report_count }}（{{ r.completed_count }} 完成）</td>
+        <td><a href="{{ url_for('dashboard.round_reports', round_id=r.id) }}">查看轮次报表 →</a></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="9" class="muted">还没有任何轮次。</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

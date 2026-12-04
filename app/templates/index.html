@@ -42,6 +42,10 @@
         每份报表执行两条查询：① 5xx 总数（汇总）② 最近 {{ detail_limit }} 条 5xx 请求（明细）。
         两阶段都完成才出报表；可连续点击让多份报表在同一轮并发运行。
       </span>
+      <span class="muted" style="color:#7dd3fc">
+        快照规则：两条查询共用<b>开查瞬间</b>已提交的日志快照——网关补写事务未提交时报表照常出报；
+        查询期间才提交的补写不计入本报表，留给新开的报表。额度账本在独立状态库，网关持锁不影响扣费与保存。
+      </span>
       <div class="btn-row" style="margin-top:10px">
         <button class="btn-run" type="submit">▶ 启动一份报表</button>
         <button class="btn-run" type="button" id="run-3">▶▶ 并发启动 3 份</button>
@@ -51,7 +55,10 @@
 </div>
 
 <section class="card" style="margin-top:16px">
-  <h2>本轮报表（实扣额度 / 耗时 / 中断原因）</h2>
+  <h2>本轮报表（实扣额度 / 耗时 / 中断原因）
+    <a href="{{ url_for('dashboard.list_rounds') }}" style="font-size:13px; font-weight:400; margin-left:10px">
+      轮次归档 / 按原编号回查历史轮次 →</a>
+  </h2>
   <table id="reports-table">
     <thead>
       <tr>

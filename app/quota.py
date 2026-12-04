@@ -20,7 +20,8 @@ import sqlite3
 import threading
 from datetime import datetime, timezone
 
-from .database import open_worker_db
+from .database import open_state_connection
+from .config import resolve_state_db_path
 
 
 def _now() -> str:
@@ -44,8 +45,14 @@ class QuotaManager:
     def __init__(self, app):
         self.app = app
         self._lock = threading.RLock()
-        # Dedicated writer connection, created lazily inside the app context.
+        # Dedicated writer connection to the STATE database, created lazily
+        # inside the app context. The gateway's own write lock on the access
+        # log database can never block this connection (separate file).
         self._writer: sqlite3.Connection | None = None
+
+    @property
+    def state_path(self) -> str:
+        return resolve_state_db_path(self.app.config)
 
     # ------------------------------------------------------------------ #
     # low-level helpers
@@ -53,7 +60,7 @@ class QuotaManager:
     @property
     def writer(self) -> sqlite3.Connection:
         if self._writer is None:
-            self._writer = open_worker_db()
+            self._writer = open_state_connection(self.state_path)
         return self._writer
 
     @staticmethod
@@ -95,7 +102,11 @@ class QuotaManager:
     def list_rounds(self) -> list[dict]:
         with self._lock:
             rows = self.writer.execute(
-                "SELECT * FROM round_quota ORDER BY id DESC"
+                "SELECT q.*, "
+                "  (SELECT count(*) FROM report_run r WHERE r.round_id = q.id) AS report_count,"
+                "  (SELECT count(*) FROM report_run r WHERE r.round_id = q.id"
+                "     AND r.status = 'completed') AS completed_count "
+                "FROM round_quota q ORDER BY q.id DESC"
             ).fetchall()
             return [dict(r) for r in rows]
 
@@ -177,12 +188,15 @@ class QuotaManager:
     # report finalisation
     # ------------------------------------------------------------------ #
     def complete_report(self, report_id: int, elapsed_ms: int,
-                        summary_5xx: int, detail_rows: int) -> None:
+                        summary_5xx: int, detail_rows: int,
+                        snapshot_at: str | None = None) -> None:
         with self._lock:
             self.writer.execute(
                 "UPDATE report_run SET status='completed', finished_at=?, "
-                "elapsed_ms=?, summary_5xx=?, detail_rows=? WHERE id=?",
-                (_now(), elapsed_ms, summary_5xx, detail_rows, report_id),
+                "elapsed_ms=?, summary_5xx=?, detail_rows=?, snapshot_at=? "
+                "WHERE id=?",
+                (_now(), elapsed_ms, summary_5xx, detail_rows, snapshot_at,
+                 report_id),
             )
             self.writer.commit()
 
@@ -206,3 +220,45 @@ class QuotaManager:
                 (_now(), elapsed_ms, reason, report_id),
             )
             self.writer.commit()
+
+    # ------------------------------------------------------------------ #
+    # payloads / startup reconciliation / upgrade marker
+    # ------------------------------------------------------------------ #
+    def get_payload_json(self, report_id: int) -> str | None:
+        with self._lock:
+            row = self.writer.execute(
+                "SELECT detail_json FROM report_payload WHERE report_id = ?",
+                (report_id,),
+            ).fetchone()
+            return row["detail_json"] if row is not None else None
+
+    def save_payload(self, report_id: int, detail_json: str) -> None:
+        with self._lock:
+            self.writer.execute(
+                "INSERT OR REPLACE INTO report_payload(report_id, detail_json,"
+                " created_at) VALUES (?,?,?)",
+                (report_id, detail_json, _now()),
+            )
+            self.writer.commit()
+
+    def reconcile_stale_running(self) -> int:
+        """Mark reports left 'running' by a previous process (crash/restart).
+
+        Called once at application boot before any runner thread exists in
+        this process. Their charged units are real and stay recorded; the
+        reports are shown as interrupted with the restart reason instead of
+        hanging on '运行中' forever.
+        """
+        reason = "服务重启，运行中的报表随旧进程中止；已扣额度保留"
+        with self._lock:
+            cur = self.writer.execute(
+                "UPDATE report_run SET status='interrupted', finished_at=?, "
+                "interrupt_reason=? WHERE status='running'",
+                (_now(), reason),
+            )
+            self.writer.commit()
+            return cur.rowcount
+
+    def migration_info(self) -> dict | None:
+        from .migrate import get_migration_info
+        return get_migration_info(self.state_path)

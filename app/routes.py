@@ -14,8 +14,6 @@ from flask import (
     url_for,
 )
 
-from .database import get_db
-
 bp = Blueprint("dashboard", __name__)
 
 
@@ -25,6 +23,10 @@ def _quota():
 
 def _runner():
     return current_app.extensions["runner"]
+
+
+def _migration():
+    return current_app.extensions.get("migration")
 
 
 def _parse_positive_int(form, key: str, label: str) -> int:
@@ -42,6 +44,7 @@ def index():
     remaining = None
     if rnd:
         remaining = max(0, rnd["round_limit"] - rnd["charged"])
+    migration = quota.migration_info()
     return render_template(
         "index.html",
         rnd=rnd,
@@ -52,6 +55,7 @@ def index():
         default_report=current_app.config["DEFAULT_REPORT_QUOTA"],
         step=current_app.config["SQLITE_PROGRESS_STEP"],
         detail_limit=current_app.config["DETAIL_LIMIT"],
+        migration=migration,
     )
 
 
@@ -89,13 +93,22 @@ def run_report():
     return redirect(url_for("dashboard.index"))
 
 
+@bp.route("/rounds", methods=["GET"])
+def list_rounds():
+    """Archive of every round, including rounds imported from the old volume."""
+    quota = _quota()
+    rounds = quota.list_rounds()
+    migration = quota.migration_info()
+    return render_template("rounds.html", rounds=rounds, migration=migration)
+
+
 @bp.route("/rounds/<int:round_id>/reports")
 def round_reports(round_id: int):
     quota = _quota()
     rnd = quota.get_round(round_id)
     if rnd is None:
         flash("轮次不存在", "err")
-        return redirect(url_for("dashboard.index"))
+        return redirect(url_for("dashboard.list_rounds"))
     reports = quota.list_reports(round_id)
     return render_template(
         "round.html", rnd=rnd, reports=reports,
@@ -112,13 +125,9 @@ def report_detail(report_id: int):
         return redirect(url_for("dashboard.index"))
     rnd = quota.get_round(rpt["round_id"])
     payload = []
-    db = get_db()
-    row = db.execute(
-        "SELECT detail_json FROM report_payload WHERE report_id = ?",
-        (report_id,),
-    ).fetchone()
-    if row:
-        payload = json.loads(row["detail_json"])
+    detail_json = quota.get_payload_json(report_id)
+    if detail_json:
+        payload = json.loads(detail_json)
     return render_template("report.html", rpt=rpt, rnd=rnd, payload=payload)
 
 
@@ -145,3 +154,14 @@ def api_report(report_id: int):
     if rpt is None:
         return jsonify({"error": "not found"}), 404
     return jsonify(rpt)
+
+
+@bp.route("/api/rounds")
+def api_rounds():
+    return jsonify({"rounds": _quota().list_rounds()})
+
+
+@bp.route("/api/migration")
+def api_migration():
+    info = _quota().migration_info()
+    return jsonify({"migration": info, "ran": _migration()})

@@ -7,6 +7,7 @@ services:
       - "8000:8000"
     environment:
       APP_DB_PATH: /data/gateway.db
+      APP_STATE_DB_PATH: /data/dashboard.db
       SEED_ROWS: "300000"
       SQLITE_PROGRESS_STEP: "100"
       DETAIL_LIMIT: "50"
@@ -14,14 +15,20 @@ services:
       DEFAULT_REPORT_QUOTA: "8000"
       GUNICORN_THREADS: "8"
     volumes:
-      - gateway-data:/data
+      # Default: bind-mount the repo's ./data directory so the shipped old
+      # data volume (gateway.db with historical rounds/reports) is upgraded in
+      # place on first boot and can be inspected at the original ids.
+      # Set GATEWAY_DATA_DIR=gateway-data to use the named volume instead
+      # (fresh deployments are seeded automatically).
+      - ${GATEWAY_DATA_DIR:-./data}:/data
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=5)"]
       interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 20s
+      start_period: 30s
 
 volumes:
+  # Used when GATEWAY_DATA_DIR=gateway-data (named persistent volume).
   gateway-data:

@@ -14,9 +14,15 @@
     body { margin:0; background:var(--bg); color:var(--text);
       font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif; }
     header { padding:18px 28px; border-bottom:1px solid var(--line);
-      display:flex; align-items:center; gap:14px; }
+      display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
     header h1 { font-size:18px; margin:0; }
     header .sub { color:var(--muted); font-size:13px; }
+    header nav { margin-left:auto; display:flex; gap:14px; font-size:13px; }
+    header nav a { color:var(--muted); }
+    header nav a:hover, header nav a.active { color:var(--accent); text-decoration:none; }
+    .banner { padding:10px 14px; border-radius:8px; margin-bottom:14px; font-size:13px;
+      background:rgba(56,189,248,.10); border:1px solid rgba(56,189,248,.35); color:#bae6fd; }
+    .banner a { color:#7dd3fc; text-decoration:underline; }
     main { max-width:1100px; margin:24px auto; padding:0 20px; }
     .grid { display:grid; gap:16px; }
     .grid.two { grid-template-columns:1fr 1fr; }
@@ -69,8 +75,23 @@
   <header>
     <h1>🛰 网关故障排查 · 5xx 查询额度看板</h1>
     <span class="sub">SQLite 进度回调按固定步长（每 {{ step|default(100) }} 条 VM 指令）扣 1 份额度</span>
+    <nav>
+      <a href="{{ url_for('dashboard.index') }}"
+         class="{% if request.endpoint == 'dashboard.index' %}active{% endif %}">当前看板</a>
+      <a href="{{ url_for('dashboard.list_rounds') }}"
+         class="{% if request.endpoint in ('dashboard.list_rounds','dashboard.round_reports','dashboard.report_detail') %}active{% endif %}">轮次归档（原编号回查）</a>
+    </nav>
   </header>
   <main>
+    {% if migration and migration.status == 'done' and (migration.rounds_copied or migration.reports_copied or migration.payloads_copied) %}
+    <div class="banner">
+      ✅ 旧数据卷已升级：按原编号导入轮次 <b>{{ migration.rounds_copied }}</b> 个、
+      报表 <b>{{ migration.reports_copied }}</b> 份、明细 <b>{{ migration.payloads_copied }}</b> 条，
+      实扣额度原样保留。可在
+      <a href="{{ url_for('dashboard.list_rounds') }}">轮次归档</a>
+      中按原编号回查；升级可中断、重启自动重试。
+    </div>
+    {% endif %}
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% for category, msg in messages %}
         <div class="flash {{ category }}">{{ msg }}</div>

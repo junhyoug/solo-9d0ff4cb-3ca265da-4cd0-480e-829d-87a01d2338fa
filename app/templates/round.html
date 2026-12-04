@@ -3,7 +3,11 @@
 {% block content %}
 <section class="card">
   <h2>轮次 #{{ rnd.id }} · 整轮上限 {{ rnd.round_limit }} · 单份上限 {{ rnd.report_limit }} · 余量 {{ remaining }}</h2>
-  <p><a href="{{ url_for('dashboard.index') }}">← 返回当前轮次看板</a></p>
+  <p>
+    <a href="{{ url_for('dashboard.index') }}">← 返回当前轮次看板</a>
+    &nbsp;|&nbsp;
+    <a href="{{ url_for('dashboard.list_rounds') }}">轮次归档</a>
+  </p>
   <table>
     <thead>
       <tr><th>报表</th><th>状态</th><th>实扣额度</th><th>耗时(ms)</th>
